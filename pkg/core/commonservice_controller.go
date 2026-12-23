@@ -123,6 +123,7 @@ func (r *ReconcileCommonService) Reconcile(ctx context.Context, request reconcil
 		constants.ContextConsulRegistration:         r.Reconciler.GetConsulRegistration(),
 		constants.ContextConsulServiceRegistrations: r.Reconciler.GetConsulServiceRegistrations(),
 		constants.ContextHashConfigMap:              r.Reconciler.GetConfigMapName(),
+		constants.ContextPendingSpecConfigMap:       &pendingSpecConfigMap{},
 	})
 
 	deploymentVersion := getEnv("DEPLOYMENT_VERSION", "")
@@ -263,20 +264,29 @@ func (r *ReconcileCommonService) Reconcile(ctx context.Context, request reconcil
 		//error will be catched by defer above
 		executionErrResult = r.Executor.Execute(deploymentContext)
 		if executionErrResult == nil {
-			// Update last success execution version
-			statusErr := crHandler.SetCRCondition(true, "Successful", nil, "ReconcileCycleSucceeded").Commit()
-			if statusErr != nil {
-				logger.Sugar().Errorf("Failed to update CR status, err: %v", statusErr)
-			}
-			logger.Info("Reconcile cycle succeeded")
-
 			if r.DRBuilder != nil {
 				r.Executor.SetExecutable(r.DRBuilder.Build(deploymentContext))
 				executionErrResult = r.Executor.Execute(deploymentContext)
 
-				statusErr := crHandler.SetDRStatus("done").Commit()
-				if statusErr != nil {
-					logger.Sugar().Errorf("Failed to update CR status, err: %v", statusErr)
+				if executionErrResult == nil {
+					statusErr := crHandler.SetDRStatus("done").Commit()
+					if statusErr != nil {
+						logger.Sugar().Errorf("Failed to update CR status, err: %v", statusErr)
+					}
+				}
+			}
+
+			if executionErrResult == nil {
+				// Update last success execution version
+				if err := commitSpecConfigMap(deploymentContext); err != nil {
+					executionErrResult = err
+					logger.Sugar().Errorf("Failed to store last applied CR version, err: %v", err)
+				} else {
+					statusErr := crHandler.SetCRCondition(true, "Successful", nil, "ReconcileCycleSucceeded").Commit()
+					if statusErr != nil {
+						logger.Sugar().Errorf("Failed to update CR status, err: %v", statusErr)
+					}
+					logger.Info("Reconcile cycle succeeded")
 				}
 			}
 		}
