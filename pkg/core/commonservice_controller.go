@@ -206,7 +206,7 @@ func (r *ReconcileCommonService) Reconcile(ctx context.Context, request reconcil
 	}
 
 	if !isCurrentStatus(r.Reconciler, "Successful") {
-		logger.Info(fmt.Sprintf(`Looks like the last deploy has failed and this is a new one.
+		logger.Info(fmt.Sprintf(`Last reconcile was not Successful.
 			Continue with deleted %v config map to run full reconcile.`, r.Reconciler.GetConfigMapName()))
 
 		if r.Reconciler.GetMessage() != "" {
@@ -234,7 +234,7 @@ func (r *ReconcileCommonService) Reconcile(ctx context.Context, request reconcil
 	}
 
 	if !specHasChanges && executionErrResult == nil {
-		logger.Info("No spec changes detected, finalizing CR as Successful to clear stale In Progress")
+		logger.Info("No spec changes detected, finalizing CR as Successful")
 		if statusErr := crHandler.
 			SetCRCondition(true, "Successful", nil, "ReconcileNoChanges").
 			Commit(); statusErr != nil {
@@ -249,6 +249,7 @@ func (r *ReconcileCommonService) Reconcile(ctx context.Context, request reconcil
 		statusErr := crHandler.SetCRCondition(true, "In Progress", nil, "ReconcileCycleInProgress").SetDRStatus("running").Commit()
 		if statusErr != nil {
 			logger.Sugar().Errorf("Failed to update CR status, err: %v", statusErr)
+			return reconcile.Result{}, statusErr
 		}
 
 		nodeIP := getEnv("HOST_IP", "")
