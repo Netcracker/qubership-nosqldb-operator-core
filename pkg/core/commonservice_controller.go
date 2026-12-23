@@ -83,9 +83,9 @@ func (r *ReconcileCommonService) Reconcile(ctx context.Context, request reconcil
 			case error:
 				var dre *DRExecutionError
 				if errors.As(err.(error), &dre) {
-					statusErr := crHandler.SetDRStatus("failed").Commit()
+					statusErr := crHandler.SetCRCondition(true, "Failed", dre, "ReconcileCycleFailed").SetDRStatus("failed").Commit()
 					if statusErr != nil {
-						logger.Sugar().Errorf("Failed to update DR status to 'failed', err: %v", statusErr)
+						logger.Sugar().Errorf("Failed to update CR status to 'Failed' and DR status to 'failed', err: %v", statusErr)
 					}
 					logger.Error(v.Error() + "\n" + panicStackTrace)
 					return
@@ -205,7 +205,7 @@ func (r *ReconcileCommonService) Reconcile(ctx context.Context, request reconcil
 
 	}
 
-	if specHasChanges && !isCurrentStatus(r.Reconciler, "Successful") {
+	if !isCurrentStatus(r.Reconciler, "Successful") {
 		logger.Info(fmt.Sprintf(`Looks like the last deploy has failed and this is a new one.
 			Continue with deleted %v config map to run full reconcile.`, r.Reconciler.GetConfigMapName()))
 
@@ -217,10 +217,10 @@ func (r *ReconcileCommonService) Reconcile(ctx context.Context, request reconcil
 		logger.Info(fmt.Sprintf("CR:\n%s", string(out)))
 
 		reconcileError = doResetSpec(deploymentContext)
-		CheckSpecChange(deploymentContext, r.Reconciler.GetSpec(), "spec-summary")
 		if reconcileError != nil {
 			return
 		}
+		specHasChanges, _ = CheckSpecChange(deploymentContext, r.Reconciler.GetSpec(), "spec-summary")
 	}
 
 	deploymentContext.Set(constants.ContextSpecHasChanges, specHasChanges)
