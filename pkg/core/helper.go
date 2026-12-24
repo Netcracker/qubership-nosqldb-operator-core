@@ -797,7 +797,24 @@ func CompareSpecToCM(ctx ExecutionContext, cfgTemplate *v1.ConfigMap, spec inter
 	}
 }
 
+type pendingSpecConfigMap struct {
+	cm *v1.ConfigMap
+}
+
+func getPendingSpecConfigMap(ctx ExecutionContext) *pendingSpecConfigMap {
+	holder, _ := ctx.Get(constants.ContextPendingSpecConfigMap).(*pendingSpecConfigMap)
+	if holder == nil {
+		holder = &pendingSpecConfigMap{}
+		ctx.Set(constants.ContextPendingSpecConfigMap, holder)
+	}
+	return holder
+}
+
 func GetSpecConfigMap(ctx ExecutionContext) *v1.ConfigMap {
+	if pending := getPendingSpecConfigMap(ctx); pending.cm != nil {
+		return pending.cm
+	}
+
 	request := ctx.Get(constants.ContextRequest).(reconcile.Request)
 	log := ctx.Get(constants.ContextLogger).(*zap.Logger)
 	client := ctx.Get(constants.ContextClient).(client.Client)
@@ -831,7 +848,11 @@ func DeleteSpecConfigMap(ctx ExecutionContext) error {
 		},
 	}
 
-	return DeleteRuntimeObjectWithCheck(client, cm, 60)
+	err := DeleteRuntimeObjectWithCheck(client, cm, 60)
+	if err == nil {
+		getPendingSpecConfigMap(ctx).cm = nil
+	}
+	return err
 }
 
 func UpdateSpecConfigMap(ctx ExecutionContext, cm *v1.ConfigMap) error {
@@ -849,26 +870,34 @@ func UpdateSpecConfigMap(ctx ExecutionContext, cm *v1.ConfigMap) error {
 	return err
 }
 
-func HasSpecChanged(ctx ExecutionContext, checkChanges func(cfgTemplate *v1.ConfigMap) bool) (bool, error) {
-	log := ctx.Get(constants.ContextLogger).(*zap.Logger)
+func commitSpecConfigMap(ctx ExecutionContext) error {
+	holder := getPendingSpecConfigMap(ctx)
+	if holder.cm == nil {
+		return nil
+	}
+
 	kubeClient := ctx.Get(constants.ContextClient).(client.Client)
 	scheme := ctx.Get(constants.ContextSchema).(*runtime.Scheme)
 	spec := ctx.Get(constants.ContextSpec).(client.Object)
-	resultCheck := false
-
-	cm := GetSpecConfigMap(ctx)
-
-	resultCheck = checkChanges(cm)
-
-	err := CreateOrUpdateRuntimeObjectAndWait(
+	if err := CreateOrUpdateRuntimeObjectAndWait(
 		kubeClient,
 		scheme,
 		spec,
-		cm,
-		cm.ObjectMeta,
-		true, true)
-	if err != nil {
-		log.Info("Can't store last reconcilation CR version. Error: " + err.Error())
+		holder.cm,
+		holder.cm.ObjectMeta,
+		true, true); err != nil {
+		return err
+	}
+	holder.cm = nil
+	return nil
+}
+
+func HasSpecChanged(ctx ExecutionContext, checkChanges func(cfgTemplate *v1.ConfigMap) bool) (bool, error) {
+	cm := GetSpecConfigMap(ctx)
+
+	resultCheck := checkChanges(cm)
+	if resultCheck {
+		getPendingSpecConfigMap(ctx).cm = cm
 	}
 
 	return resultCheck, nil
