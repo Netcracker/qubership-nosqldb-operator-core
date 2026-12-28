@@ -14,6 +14,7 @@ const ContextConsulServiceRegistrations = "contextConsulServiceRegistrations"
 const ContextConsulRegistration = "contextConsulRegistration"
 
 const ContextHashConfigMap = "contextHashConfigMap"
+const ContextPendingSpecConfigMap = "contextPendingSpecConfigMap"
 
 const ContextServiceDeployType = "contextServiceDeployType"
 
